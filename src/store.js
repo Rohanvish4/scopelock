@@ -5,8 +5,8 @@ import { seed, fail } from './domain.js';
 
 /** Open either the Supabase JSONB store (when configured) or a local SQLite store. */
 export async function openStore() {
-  const url = process.env.SUPABASE_URL;
-  const key = process.env.SUPABASE_SERVICE_KEY;
+  const url = process.env.SUPABASE_URL?.trim();
+  const key = process.env.SUPABASE_SERVICE_KEY?.trim();
 
   if (url || key) {
     if (!url || !key) {
@@ -16,7 +16,7 @@ export async function openStore() {
     const endpoint = `${url.replace(/\/$/, '')}/rest/v1/scopelock_state`;
     const headers = {
       apikey: key,
-      Authorization: `Bearer ${key}`,
+      ...(key.startsWith('sb_secret_') ? {} : { Authorization: `Bearer ${key}` }),
       'Content-Type': 'application/json',
     };
 
@@ -27,9 +27,14 @@ export async function openStore() {
         signal: AbortSignal.timeout(15000),
       });
       if (!response.ok) {
-        throw new Error(`Database request failed (${response.status})`);
+        const hint =
+          response.status === 401 || response.status === 403
+            ? ' — verify SUPABASE_URL and SUPABASE_SERVICE_KEY (use the legacy service_role JWT or sb_secret_ key, not anon)'
+            : '';
+        throw new Error(`Database request failed (${response.status})${hint}`);
       }
-      return response.status === 204 ? null : response.json();
+      const text = await response.text();
+      return text ? JSON.parse(text) : null;
     }
 
     await request('?on_conflict=id', {
